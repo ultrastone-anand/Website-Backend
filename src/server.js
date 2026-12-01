@@ -9,6 +9,7 @@ const path = require("path");
 
 const { getBlogById } = require("./services/blog.service");
 const companyService = require("./services/company.service");
+const careerService = require("./services/career.service");
 
 const {
   buildProductSeo,
@@ -1076,6 +1077,89 @@ app.get(
     }
   }
 );
+
+
+ // ============================================================
+ // CAREER PAGE HTTP STATUS VALIDATION
+ // SEC-8 - REAL HTTP 404 FOR INVALID CAREER PAGES
+ //
+ // Route:
+ // /careers/:slug
+ //
+ // ============================================================
+
+app.get(
+  "/careers/:slug",
+  async (req, res) => {
+    try {
+      const normalizedSlug =
+        normalizeSlug(req.params.slug);
+
+      if (!normalizedSlug) {
+        return await sendSeoNotFound(
+          res,
+          "express-career-not-found"
+        );
+      }
+
+      // ------------------------------------------------------
+      // VALIDATE PUBLISHED JOB
+      // ------------------------------------------------------
+
+      const job =
+        await careerService.getPublishedJobBySlug(
+          normalizedSlug
+        );
+
+      if (!job) {
+        return await sendSeoNotFound(
+          res,
+          "express-career-not-found"
+        );
+      }
+
+      // ------------------------------------------------------
+      // FETCH CURRENT FRONTEND HTML
+      // ------------------------------------------------------
+
+      const html = await getFrontendHtml();
+
+      // ------------------------------------------------------
+      // RESPONSE
+      // ------------------------------------------------------
+
+      setSeoHeaders(
+        res,
+        "express-career"
+      );
+
+      return res.status(200).send(html);
+
+    } catch (error) {
+      if (error.message === "Job not found") {
+        try {
+          return await sendSeoNotFound(
+            res,
+            "express-career-not-found"
+          );
+        } catch (notFoundError) {
+          return sendSeoError(
+            res,
+            "Career Not Found",
+            notFoundError
+          );
+        }
+      }
+
+      return sendSeoError(
+        res,
+        "Career Page",
+        error
+      );
+    }
+  }
+);
+
 
 // ============================================================
 // STATIC CANONICAL FALLBACK PATHS
