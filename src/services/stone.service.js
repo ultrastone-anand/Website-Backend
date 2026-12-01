@@ -3573,25 +3573,180 @@ const deleteStoneProductMedia = async (mediaId) => {
   return media;
 };
 
-const getMediaBase64 = async (imageUrl) => {
-  const response = await fetch(imageUrl);
 
-  if (!response.ok) {
+const getMediaBase64 = async (imageUrl) => {
+  const ALLOWED_HOSTS = new Set([
+    "cdn.ultrastone.in",
+  ]);
+
+  const ALLOWED_IMAGE_TYPES = new Set([
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/avif",
+    "image/gif",
+  ]);
+
+  const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
+  const FETCH_TIMEOUT = 15000;
+
+  // Validate input.
+  if (
+    typeof imageUrl !== "string" ||
+    !imageUrl.trim()
+  ) {
+    throw new Error("Invalid image URL");
+  }
+
+  let parsedUrl;
+
+  try {
+    parsedUrl = new URL(imageUrl.trim());
+  } catch {
+    throw new Error("Invalid image URL");
+  }
+
+  // Allow only HTTPS.
+  if (parsedUrl.protocol !== "https:") {
+    throw new Error("Image URL is not allowed");
+  }
+
+  // Allow only trusted CDN domains.
+  if (!ALLOWED_HOSTS.has(parsedUrl.hostname)) {
+    throw new Error("Image URL is not allowed");
+  }
+
+  // Block credentials and non-standard ports.
+  if (
+    parsedUrl.username ||
+    parsedUrl.password ||
+    (parsedUrl.port && parsedUrl.port !== "443")
+  ) {
+    throw new Error("Image URL is not allowed");
+  }
+
+  // Restrict requests to existing product media paths.
+  // Also support Cloudflare image transformations.
+  const pathname = parsedUrl.pathname;
+
+  const isDirectMedia =
+    pathname.startsWith("/ultrastones/");
+
+  const isTransformedMedia =
+    /^\/cdn-cgi\/image\/[a-zA-Z0-9=,._-]+\/ultrastones\//.test(
+      pathname
+    );
+
+  if (!isDirectMedia && !isTransformedMedia) {
+    throw new Error("Image URL is not allowed");
+  }
+
+  // Fetch without following redirects.
+  let response;
+
+  try {
+    response = await fetch(parsedUrl.href, {
+      method: "GET",
+      redirect: "error",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT),
+      headers: {
+        Accept: "image/*",
+      },
+    });
+  } catch (error) {
+    if (
+      error.name === "TimeoutError" ||
+      error.name === "AbortError"
+    ) {
+      throw new Error("Image request timed out");
+    }
+
     throw new Error("Unable to fetch image");
   }
 
-  const contentType =
-    response.headers.get("content-type") ||
-    "image/jpeg";
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error("Unable to fetch image");
+  }
 
-  const buffer = Buffer.from(
-    await response.arrayBuffer()
+  // Validate response content type.
+  const contentType = (
+    response.headers.get("content-type") || ""
+  )
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+
+  if (!ALLOWED_IMAGE_TYPES.has(contentType)) {
+    await response.body?.cancel();
+    throw new Error("Unsupported image type");
+  }
+
+  // Reject oversized images before downloading,
+  // when Content-Length is available.
+  const contentLength = Number(
+    response.headers.get("content-length")
   );
 
+  if (contentLength > MAX_IMAGE_SIZE) {
+    await response.body?.cancel();
+    throw new Error("Image exceeds maximum allowed size");
+  }
+
+  if (!response.body) {
+    throw new Error("Unable to fetch image");
+  }
+
+  // Stream the response and enforce the size limit
+  // even when Content-Length is missing.
+  const reader = response.body.getReader();
+
+  const chunks = [];
+  let totalSize = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      totalSize += value.byteLength;
+
+      if (totalSize > MAX_IMAGE_SIZE) {
+        throw new Error(
+          "Image exceeds maximum allowed size"
+        );
+      }
+
+      chunks.push(Buffer.from(value));
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+
+    if (
+      error.name === "TimeoutError" ||
+      error.name === "AbortError"
+    ) {
+      throw new Error("Image request timed out");
+    }
+
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (totalSize === 0) {
+    throw new Error("Unable to fetch image");
+  }
+
+  const buffer = Buffer.concat(chunks, totalSize);
+
+  // Preserve the existing frontend response format.
   return {
     base64: `data:${contentType};base64,${buffer.toString("base64")}`,
   };
 };
+
 
 const shuffleArray = (items) => {
 

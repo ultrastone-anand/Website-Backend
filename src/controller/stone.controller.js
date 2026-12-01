@@ -1092,10 +1092,8 @@ const getVideoUploadUrl = async (
 // MEDIA BASE64
 // ======================================================
 
-const getMediaBase64 = async (
-  req,
-  res
-) => {
+
+const getMediaBase64 = async (req, res) => {
   try {
     const { url } = req.query;
 
@@ -1114,14 +1112,23 @@ const getMediaBase64 = async (
       ...result,
     });
   } catch (error) {
-    return sendStoneError(
+    return sendKnownStoneError(
       res,
       error,
       "Get Media Base64 Error:",
-      "Failed to fetch image data"
+      "Failed to fetch image data",
+      {
+        "Invalid image URL": 400,
+        "Image URL is not allowed": 403,
+        "Unsupported image type": 415,
+        "Image exceeds maximum allowed size": 413,
+        "Image request timed out": 504,
+        "Unable to fetch image": 502,
+      }
     );
   }
 };
+
 
 // ======================================================
 // BROWSE PRODUCTS
