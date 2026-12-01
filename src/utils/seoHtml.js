@@ -1,4 +1,3 @@
-
 "use strict";
 
 // src/utils/seoHtml.js
@@ -271,7 +270,7 @@ function buildProductSchema(
   return serializeJsonLd(schema);
 }
 
-function containsProductSchema(schemaMarkup) {
+function containsSchemaType(schemaMarkup, targetType) {
   if (!schemaMarkup) return false;
 
   try {
@@ -293,8 +292,8 @@ function containsProductSchema(schemaMarkup) {
       if (
         types.some(
           (type) =>
-            type === "Product" ||
-            type === "https://schema.org/Product"
+            type === targetType ||
+            type === `https://schema.org/${targetType}`
         )
       ) {
         return true;
@@ -312,6 +311,39 @@ function containsProductSchema(schemaMarkup) {
 // ============================================================
 // PRODUCT SEO GENERATION
 // ============================================================
+
+function buildBreadcrumbSchema(canonical, items) {
+  return serializeJsonLd({
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "@id": `${canonical}#breadcrumb`,
+    itemListElement: items.map(({ name, item }, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name,
+      item,
+    })),
+  });
+}
+
+function buildProductBreadcrumbSchema(product, canonical, reqPath) {
+  const routeMatch = String(reqPath).match(/^\/product\/([^/?#]+)\//);
+  let routeSlug = "";
+  try {
+    routeSlug = routeMatch ? decodeURIComponent(routeMatch[1]) : "";
+  } catch {
+    return "";
+  }
+  const slug = product.stone_categories?.slug || product.category_slug || routeSlug;
+  if (!valid(slug) || !valid(product.name)) return "";
+  const categoryName = product.stone_categories?.name ||
+    product.stone_categories?.category_name || String(slug).replace(/-/g, " ");
+  return buildBreadcrumbSchema(canonical, [
+    { name: "Home", item: `${SITE_URL}/` },
+    { name: String(categoryName).trim(), item: `${SITE_URL}/product-category/${encodeURIComponent(String(slug).trim())}` },
+    { name: String(product.name).trim(), item: canonical },
+  ]);
+}
 
 function buildProductSeo(product, reqPath = "") {
   if (!product) {
@@ -369,7 +401,7 @@ function buildProductSeo(product, reqPath = "") {
   );
 
   const automaticProductSchema =
-    containsProductSchema(customSchema)
+    containsSchemaType(customSchema, "Product")
       ? ""
       : buildProductSchema(
           product,
@@ -403,6 +435,7 @@ ${image ? metaName("twitter:image", image) : ""}
 
 ${schemaScript(customSchema)}
 ${schemaScript(automaticProductSchema)}
+${schemaScript(containsSchemaType(customSchema, "BreadcrumbList") ? "" : buildProductBreadcrumbSchema(product, canonical, reqPath))}
 
 <!-- END PRODUCT SEO -->
 `;
@@ -1000,6 +1033,10 @@ ${metaName("twitter:description", ogDescription)}
 ${ogImage ? metaName("twitter:image", ogImage) : ""}
 
 ${schemaScript(customSchema)}
+${schemaScript(containsSchemaType(customSchema, "BreadcrumbList") ? "" : buildBreadcrumbSchema(canonical, [
+  { name: "Home", item: `${SITE_URL}/` },
+  { name: categoryName, item: canonical },
+]))}
 
 <!-- END CATEGORY SEO -->
 `;
