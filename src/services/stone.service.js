@@ -918,6 +918,8 @@ const serializeBigInt = (data) => {
   );
 };
 
+
+
 const createProduct = async (
   body,
   files,
@@ -981,6 +983,65 @@ const createProduct = async (
     } catch {
       return [];
     }
+  };
+
+  /* ========================================================
+     UNIQUE PRODUCT SLUG
+  ======================================================== */
+
+  const requestedSlug = String(body.slug || body.name || "").trim();
+  const baseSlug = makeSlug(requestedSlug)
+    .slice(0, 255)
+    .replace(/-+$/, "");
+
+  if (!baseSlug) {
+    throw new Error("A valid product slug is required");
+  }
+
+  const generateUniqueProductSlug = async () => {
+    let candidate = baseSlug;
+    let counter = 2;
+
+    while (await prisma.stone_products.findUnique({
+      where: { slug: candidate },
+      select: { slug: true },
+    })) {
+      const suffix = `-${counter++}`;
+      candidate = baseSlug
+        .slice(0, 255 - suffix.length)
+        .replace(/-+$/, "") + suffix;
+    }
+
+    return candidate;
+  };
+
+  let uniqueSlug = await generateUniqueProductSlug();
+
+  const resolveCanonicalUrl = () => {
+    const canonical = body.canonical_url || null;
+    if (!canonical || uniqueSlug === requestedSlug) {
+      return canonical;
+    }
+
+    try {
+      const url = new URL(canonical);
+      const parts = url.pathname.split("/").filter(Boolean);
+
+      if (
+        url.origin === "https://www.ultrastones.com" &&
+        parts.length === 3 &&
+        parts[0] === "product" &&
+        parts[2] === requestedSlug
+      ) {
+        parts[2] = uniqueSlug;
+        url.pathname = "/" + parts.join("/");
+        return url.toString();
+      }
+    } catch {
+      return canonical;
+    }
+
+    return canonical;
   };
 
   /* ========================================================
@@ -1105,407 +1166,426 @@ const createProduct = async (
       moduleName:
         "Stone Management",
 
-      operation: () =>
-        prisma.stone_products.create({
-          data: {
-            /* =============================================
-               BASIC
-            ============================================= */
+      operation: async () => {
+        const MAX_SLUG_ATTEMPTS = 10;
 
-            name:
-              body.name,
+        for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt++) {
+          try {
+            return await prisma.stone_products.create({
+              data: {
+                /* =============================================
+                   BASIC
+                ============================================= */
 
-            slug:
-              body.slug,
+                name:
+                  body.name,
 
-            small_description:
-              body.small_description ||
-              null,
+                slug:
+                  uniqueSlug,
 
-            long_description:
-              body.long_description ||
-              null,
+                small_description:
+                  body.small_description ||
+                  null,
 
-            category_id:
-              body.category_id
-                ? Number(
+                long_description:
+                  body.long_description ||
+                  null,
+
+                category_id:
                   body.category_id
-                )
-                : null,
+                    ? Number(
+                      body.category_id
+                    )
+                    : null,
 
-            /* =============================================
-               SILICA
-            ============================================= */
+                /* =============================================
+                   SILICA
+                ============================================= */
 
-            silica_warning:
-              toBool(
-                body.silica_warning
-              ),
-
-            silica_warning_message:
-              body.silica_warning_message ||
-              null,
-
-            silica_datasheet_url:
-              body.silica_datasheet_url ||
-              null,
-
-            /* =============================================
-               DETAILS
-            ============================================= */
-
-            finishes_available:
-              parseArray(
-                body.finishes_available
-              ),
-
-            pattern:
-              body.pattern ||
-              null,
-
-            thicknesses_cm:
-              parseArray(
-                body.thicknesses_cm
-              ),
-
-            average_sizes_inches:
-              parseArray(
-                body.average_sizes_inches
-              ),
-
-            stone_group:
-              body.stone_group ||
-              null,
-
-            translucent:
-              toBool(
-                body.translucent
-              ),
-
-            cut_to_size:
-              toBool(
-                body.cut_to_size
-              ),
-
-            origin_country:
-              body.origin_country ||
-              null,
-
-            vein_color:
-              typeof body.vein_color === "string"
-                ? body.vein_color.trim() || null
-                : null,
-
-            pantone_colour:
-              body.pantone_colour ||
-              null,
-
-            sealer:
-              body.sealer ||
-              null,
-
-            /* =============================================
-               APPLICATIONS
-            ============================================= */
-
-            color_enhancing:
-              toBool(
-                body.color_enhancing
-              ),
-
-            countertops_vanities:
-              toBool(
-                body.countertops_vanities
-              ),
-
-            interior_floor:
-              toBool(
-                body.interior_floor
-              ),
-
-            interior_wall:
-              toBool(
-                body.interior_wall
-              ),
-
-            shower_wall:
-              toBool(
-                body.shower_wall
-              ),
-
-            shower_floor:
-              toBool(
-                body.shower_floor
-              ),
-
-            exterior_floor:
-              toBool(
-                body.exterior_floor
-              ),
-
-            exterior_wall:
-              toBool(
-                body.exterior_wall
-              ),
-
-            pool_fountain:
-              toBool(
-                body.pool_fountain
-              ),
-
-            fireplace:
-              toBool(
-                body.fireplace
-              ),
-
-            furniture_top:
-              toBool(
-                body.furniture_top
-              ),
-
-            /* =============================================
-               SPECIFICATIONS
-            ============================================= */
-
-            abrasion_resistance:
-              body.abrasion_resistance ||
-              null,
-
-            stain_resistance:
-              body.stain_resistance ||
-              null,
-
-            etching_resistance:
-              body.etching_resistance ||
-              null,
-
-            heat_resistance:
-              body.heat_resistance ||
-              null,
-
-            uv_resistance:
-              body.uv_resistance ||
-              null,
-
-            color_range:
-              body.color_range ||
-              null,
-
-            movement_index:
-              body.movement_index ||
-              null,
-
-            /* =============================================
-               VARIATION
-            ============================================= */
-
-            variation_level:
-              body.variation_level ||
-              null,
-
-            /* =============================================
-               FLAGS
-            ============================================= */
-
-            is_featured:
-              toBool(
-                body.is_featured
-              ),
-
-            is_trending:
-              toBool(
-                body.is_trending
-              ),
-
-            is_new_arrival:
-              toBool(
-                body.is_new_arrival
-              ),
-
-            is_active:
-              true,
-
-            /* =============================================
-               SEO
-            ============================================= */
-
-            stone_product_seo: {
-              create: {
-                meta_title:
-                  body.meta_title ||
-                  null,
-
-                meta_description:
-                  body.meta_description ||
-                  null,
-
-                canonical_url:
-                  body.canonical_url ||
-                  null,
-
-                og_title:
-                  body.og_title ||
-                  null,
-
-                og_description:
-                  body.og_description ||
-                  null,
-
-                og_image:
-                  body.og_image ||
-                  null,
-
-                schema_markup:
-                  parseJson(
-                    body.schema_markup
+                silica_warning:
+                  toBool(
+                    body.silica_warning
                   ),
 
-                robots_index:
-                  body.robots_index !==
-                    undefined
-                    ? toBool(
-                      body.robots_index
-                    )
-                    : true,
-
-                robots_follow:
-                  body.robots_follow !==
-                    undefined
-                    ? toBool(
-                      body.robots_follow
-                    )
-                    : true,
-
-                seo_content:
-                  body.seo_content ||
+                silica_warning_message:
+                  body.silica_warning_message ||
                   null,
+
+                silica_datasheet_url:
+                  body.silica_datasheet_url ||
+                  null,
+
+                /* =============================================
+                   DETAILS
+                ============================================= */
+
+                finishes_available:
+                  parseArray(
+                    body.finishes_available
+                  ),
+
+                pattern:
+                  body.pattern ||
+                  null,
+
+                thicknesses_cm:
+                  parseArray(
+                    body.thicknesses_cm
+                  ),
+
+                average_sizes_inches:
+                  parseArray(
+                    body.average_sizes_inches
+                  ),
+
+                stone_group:
+                  body.stone_group ||
+                  null,
+
+                translucent:
+                  toBool(
+                    body.translucent
+                  ),
+
+                cut_to_size:
+                  toBool(
+                    body.cut_to_size
+                  ),
+
+                origin_country:
+                  body.origin_country ||
+                  null,
+
+                vein_color:
+                  typeof body.vein_color === "string"
+                    ? body.vein_color.trim() || null
+                    : null,
+
+                pantone_colour:
+                  body.pantone_colour ||
+                  null,
+
+                sealer:
+                  body.sealer ||
+                  null,
+
+                /* =============================================
+                   APPLICATIONS
+                ============================================= */
+
+                color_enhancing:
+                  toBool(
+                    body.color_enhancing
+                  ),
+
+                countertops_vanities:
+                  toBool(
+                    body.countertops_vanities
+                  ),
+
+                interior_floor:
+                  toBool(
+                    body.interior_floor
+                  ),
+
+                interior_wall:
+                  toBool(
+                    body.interior_wall
+                  ),
+
+                shower_wall:
+                  toBool(
+                    body.shower_wall
+                  ),
+
+                shower_floor:
+                  toBool(
+                    body.shower_floor
+                  ),
+
+                exterior_floor:
+                  toBool(
+                    body.exterior_floor
+                  ),
+
+                exterior_wall:
+                  toBool(
+                    body.exterior_wall
+                  ),
+
+                pool_fountain:
+                  toBool(
+                    body.pool_fountain
+                  ),
+
+                fireplace:
+                  toBool(
+                    body.fireplace
+                  ),
+
+                furniture_top:
+                  toBool(
+                    body.furniture_top
+                  ),
+
+                /* =============================================
+                   SPECIFICATIONS
+                ============================================= */
+
+                abrasion_resistance:
+                  body.abrasion_resistance ||
+                  null,
+
+                stain_resistance:
+                  body.stain_resistance ||
+                  null,
+
+                etching_resistance:
+                  body.etching_resistance ||
+                  null,
+
+                heat_resistance:
+                  body.heat_resistance ||
+                  null,
+
+                uv_resistance:
+                  body.uv_resistance ||
+                  null,
+
+                color_range:
+                  body.color_range ||
+                  null,
+
+                movement_index:
+                  body.movement_index ||
+                  null,
+
+                /* =============================================
+                   VARIATION
+                ============================================= */
+
+                variation_level:
+                  body.variation_level ||
+                  null,
+
+                /* =============================================
+                   FLAGS
+                ============================================= */
+
+                is_featured:
+                  toBool(
+                    body.is_featured
+                  ),
+
+                is_trending:
+                  toBool(
+                    body.is_trending
+                  ),
+
+                is_new_arrival:
+                  toBool(
+                    body.is_new_arrival
+                  ),
+
+                is_active:
+                  true,
+
+                /* =============================================
+                   SEO
+                ============================================= */
+
+                stone_product_seo: {
+                  create: {
+                    meta_title:
+                      body.meta_title ||
+                      null,
+
+                    meta_description:
+                      body.meta_description ||
+                      null,
+
+                    canonical_url:
+                      resolveCanonicalUrl(),
+
+                    og_title:
+                      body.og_title ||
+                      null,
+
+                    og_description:
+                      body.og_description ||
+                      null,
+
+                    og_image:
+                      body.og_image ||
+                      null,
+
+                    schema_markup:
+                      parseJson(
+                        body.schema_markup
+                      ),
+
+                    robots_index:
+                      body.robots_index !==
+                        undefined
+                        ? toBool(
+                          body.robots_index
+                        )
+                        : true,
+
+                    robots_follow:
+                      body.robots_follow !==
+                        undefined
+                        ? toBool(
+                          body.robots_follow
+                        )
+                        : true,
+
+                    seo_content:
+                      body.seo_content ||
+                      null,
+                  },
+                },
+
+                /* =============================================
+                   FAQ
+                ============================================= */
+
+                product_faqs: {
+                  create:
+                    faqs,
+                },
+
+                /* =============================================
+                   MEDIA
+                ============================================= */
+
+                media: {
+                  create: [
+                    ...featuredImages.map(
+                      (
+                        image,
+                        index
+                      ) => ({
+                        media_type:
+                          "CLOSEUP_IMAGE",
+
+                        media_url:
+                          image.media_url,
+
+                        public_id:
+                          image.public_id,
+
+                        display_order:
+                          index,
+                      })
+                    ),
+
+                    ...galleryImages.map(
+                      (
+                        image,
+                        index
+                      ) => ({
+                        media_type:
+                          "SLAB_IMAGE",
+
+                        media_url:
+                          image.media_url,
+
+                        public_id:
+                          image.public_id,
+
+                        display_order:
+                          index,
+                      })
+                    ),
+
+                    ...featuredVideos.map(
+                      (
+                        video,
+                        index
+                      ) => ({
+                        media_type:
+                          "FEATURED_VIDEO",
+
+                        media_url:
+                          video.media_url,
+
+                        public_id:
+                          video.public_id,
+
+                        display_order:
+                          index,
+                      })
+                    ),
+
+                    ...applicationImages.map(
+                      (
+                        image,
+                        index
+                      ) => ({
+                        media_type:
+                          "APPLICATION_IMAGE",
+
+                        media_url:
+                          image.media_url,
+
+                        public_id:
+                          image.public_id,
+
+                        display_order:
+                          index,
+                      })
+                    ),
+
+                    ...bookmatchSlipmatchImages.map(
+                      (
+                        image,
+                        index
+                      ) => ({
+                        media_type:
+                          "BOOKMATCH_SLIPMATCH",
+
+                        media_url:
+                          image.media_url,
+
+                        public_id:
+                          image.public_id,
+
+                        display_order:
+                          index,
+                      })
+                    ),
+                  ],
+                },
               },
-            },
 
-            /* =============================================
-               FAQ
-            ============================================= */
+              include: {
+                stone_product_seo:
+                  true,
 
-            product_faqs: {
-              create:
-                faqs,
-            },
+                media:
+                  true,
 
-            /* =============================================
-               MEDIA
-            ============================================= */
+                product_faqs:
+                  true,
+              },
+            });
+          } catch (error) {
+            const target = error?.meta?.target;
+            const isSlugConflict =
+              error?.code === "P2002" &&
+              (Array.isArray(target)
+                ? target.length === 1 && target[0] === "slug"
+                : target === "slug" || target === "stone_products_slug_key");
 
-            media: {
-              create: [
-                ...featuredImages.map(
-                  (
-                    image,
-                    index
-                  ) => ({
-                    media_type:
-                      "CLOSEUP_IMAGE",
+            if (!isSlugConflict || attempt === MAX_SLUG_ATTEMPTS - 1) {
+              throw error;
+            }
 
-                    media_url:
-                      image.media_url,
-
-                    public_id:
-                      image.public_id,
-
-                    display_order:
-                      index,
-                  })
-                ),
-
-                ...galleryImages.map(
-                  (
-                    image,
-                    index
-                  ) => ({
-                    media_type:
-                      "SLAB_IMAGE",
-
-                    media_url:
-                      image.media_url,
-
-                    public_id:
-                      image.public_id,
-
-                    display_order:
-                      index,
-                  })
-                ),
-
-                ...featuredVideos.map(
-                  (
-                    video,
-                    index
-                  ) => ({
-                    media_type:
-                      "FEATURED_VIDEO",
-
-                    media_url:
-                      video.media_url,
-
-                    public_id:
-                      video.public_id,
-
-                    display_order:
-                      index,
-                  })
-                ),
-
-                ...applicationImages.map(
-                  (
-                    image,
-                    index
-                  ) => ({
-                    media_type:
-                      "APPLICATION_IMAGE",
-
-                    media_url:
-                      image.media_url,
-
-                    public_id:
-                      image.public_id,
-
-                    display_order:
-                      index,
-                  })
-                ),
-
-                ...bookmatchSlipmatchImages.map(
-                  (
-                    image,
-                    index
-                  ) => ({
-                    media_type:
-                      "BOOKMATCH_SLIPMATCH",
-
-                    media_url:
-                      image.media_url,
-
-                    public_id:
-                      image.public_id,
-
-                    display_order:
-                      index,
-                  })
-                ),
-              ],
-            },
-          },
-
-          include: {
-            stone_product_seo:
-              true,
-
-            media:
-              true,
-
-            product_faqs:
-              true,
-          },
-        }),
+            uniqueSlug = await generateUniqueProductSlug();
+          }
+        }
+      },
     });
 
   return serializeBigInt(
