@@ -1253,6 +1253,44 @@ ${schemaScript(customSchema)}
 }
 
 // ============================================================
+// CAREER SEO GENERATION
+// ============================================================
+
+function buildCareerSeo(job) {
+  if (!job || !valid(job.slug)) {
+    throw new Error(
+      "Valid career data and slug are required."
+    );
+  }
+
+  const title = valid(job.meta_title)
+    ? String(job.meta_title).trim()
+    : `${job.title} | Careers at Ultra Stones`;
+
+  const description = valid(job.meta_description)
+    ? String(job.meta_description).trim()
+    : valid(job.short_description)
+      ? String(job.short_description).trim()
+      : `Explore the ${job.title} career opportunity at Ultra Stones.`;
+
+  const canonical =
+    `${SITE_URL}/careers/` +
+    encodeURIComponent(String(job.slug).trim());
+
+  return `
+<!-- ULTRA STONES - CAREER SEO -->
+
+${titleTag(title)}
+
+${metaName("description", description)}
+
+${canonicalTag(canonical)}
+
+<!-- END CAREER SEO -->
+`;
+}
+
+// ============================================================
 // REMOVE EXISTING SEO TAGS
 // ============================================================
 //
@@ -1426,6 +1464,7 @@ module.exports = {
   buildLocationSeo,
   buildCategorySeo,
   buildStaticPageSeo,
+  buildCareerSeo,
   injectSeo,
   injectStaticCanonical,
 };

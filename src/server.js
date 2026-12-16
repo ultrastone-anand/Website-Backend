@@ -17,6 +17,7 @@ const {
   buildLocationSeo,
   buildCategorySeo,
   buildStaticPageSeo,
+  buildCareerSeo, // NEW
   injectSeo,
   injectStaticCanonical,
 } = require("./utils/seoHtml");
@@ -1122,18 +1123,21 @@ app.get(
       // FETCH CURRENT FRONTEND HTML
       // ------------------------------------------------------
 
-      const html = await getFrontendHtml();
+     const html = await getFrontendHtml();
 
-      // ------------------------------------------------------
-      // RESPONSE
-      // ------------------------------------------------------
+const seoTags = buildCareerSeo(job);
 
-      setSeoHeaders(
-        res,
-        "express-career"
-      );
+const finalHtml = injectSeo(
+  html,
+  seoTags
+);
 
-      return res.status(200).send(html);
+setSeoHeaders(
+  res,
+  "express-career"
+);
+
+return res.status(200).send(finalHtml);
 
     } catch (error) {
       if (error.message === "Job not found") {
