@@ -106,6 +106,52 @@ function getValidSchemaMarkup(schemaMarkup) {
   }
 }
 
+function parseProductSchemaMarkup(schemaMarkup) {
+  if (!valid(schemaMarkup)) return null;
+
+  try {
+    let parsed = schemaMarkup;
+
+    // Support JSON strings and HTML-wrapped JSON-LD.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (typeof parsed !== "string") break;
+
+      let value = parsed.trim();
+
+      if (!value) return null;
+
+      const scriptMatch = value.match(
+        /^<script\b[^>]*>([\s\S]*?)<\/script\s*>$/i
+      );
+
+      if (scriptMatch) {
+        value = scriptMatch[1].trim();
+      }
+
+      parsed = JSON.parse(value);
+    }
+
+    // Reject empty or invalid schema values.
+    if (
+      parsed === null ||
+      typeof parsed !== "object" ||
+      Object.keys(parsed).length === 0
+    ) {
+      return null;
+    }
+
+    return structuredClone(parsed);
+
+  } catch (error) {
+    console.warn(
+      "[SEO] Invalid product schema:",
+      error.message
+    );
+
+    return null;
+  }
+}
+
 // ============================================================
 // SERVER SEO MARKERS
 // ============================================================
@@ -156,39 +202,55 @@ function titleTag(title) {
 // ============================================================
 // PRODUCT HELPERS
 // ============================================================
-
-function getCanonicalUrl(product, reqPath = "") {
-  const databaseCanonical = cleanCanonical(
-    product?.seo?.canonical_url
-  );
-
-  if (databaseCanonical) {
-    return databaseCanonical;
-  }
-
+function getProductPageUrl(product, reqPath = "") {
   const categorySlug =
     product?.stone_categories?.slug ||
     product?.category_slug;
 
   const productSlug = product?.slug;
 
-  if (categorySlug && productSlug) {
+  if (valid(categorySlug) && valid(productSlug)) {
     return (
       `${SITE_URL}/product/` +
-      `${encodeURIComponent(categorySlug)}/` +
-      `${encodeURIComponent(productSlug)}`
+      `${encodeURIComponent(String(categorySlug).trim())}/` +
+      `${encodeURIComponent(String(productSlug).trim())}`
     );
   }
 
   const pathname = String(reqPath)
     .split("?")[0]
-    .split("#")[0];
+    .split("#")[0]
+    .replace(/\/+$/, "");
 
-  const normalizedPath = pathname.startsWith("/")
-    ? pathname
-    : `/${pathname}`;
+  if (/^\/product\/[^/]+\/[^/]+$/.test(pathname)) {
+    return `${SITE_URL}${pathname}`;
+  }
 
-  return `${SITE_URL}${normalizedPath}`;
+  throw new Error(
+    "Unable to generate product page URL."
+  );
+}
+function getCanonicalUrl(product, reqPath = "") {
+  const databaseCanonical = cleanCanonical(
+    product?.seo?.canonical_url
+  );
+
+  // Preserve valid manual canonical overrides.
+  if (databaseCanonical) {
+    const parsed = new URL(databaseCanonical);
+
+    if (
+      parsed.origin === SITE_URL &&
+      !parsed.username &&
+      !parsed.password &&
+      /^\/product\/[^/]+\/[^/]+\/?$/.test(parsed.pathname)
+    ) {
+      return databaseCanonical;
+    }
+  }
+
+  // Fall back to the actual product page URL.
+  return getProductPageUrl(product, reqPath);
 }
 
 function getImage(product) {
@@ -218,6 +280,43 @@ function getImage(product) {
     safeUrl(fallback?.media_url) ||
     ""
   );
+}
+
+function findCustomProductSchema(node) {
+  if (!node || typeof node !== "object") {
+    return null;
+  }
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const result = findCustomProductSchema(item);
+
+      if (result) return result;
+    }
+
+    return null;
+  }
+
+  const types = Array.isArray(node["@type"])
+    ? node["@type"]
+    : [node["@type"]];
+
+  if (
+    types.some(
+      (type) =>
+        type === "Product" ||
+        type === "https://schema.org/Product" ||
+        type === "http://schema.org/Product"
+    )
+  ) {
+    return node;
+  }
+
+  if (node["@graph"]) {
+    return findCustomProductSchema(node["@graph"]);
+  }
+
+  return null;
 }
 
 function buildProductSchema(
@@ -266,6 +365,73 @@ function buildProductSchema(
   if (valid(sku)) {
     schema.sku = String(sku).trim();
   }
+
+  return serializeJsonLd(schema);
+}
+
+function normalizeProductSchema(
+  product,
+  pageUrl,
+  description,
+  image
+) {
+  const parsed = parseProductSchemaMarkup(
+    product.seo?.schema_markup
+  );
+
+  const custom = findCustomProductSchema(parsed);
+
+  // Generate authoritative Product schema.
+  const schema = JSON.parse(
+    buildProductSchema(
+      product,
+      pageUrl,
+      description,
+      image
+    )
+  );
+
+  // Preserve selected custom descriptive fields.
+  const allowedFields = [
+    "description",
+    "color",
+    "pattern",
+    "keywords"
+  ];
+
+  if (custom) {
+    for (const field of allowedFields) {
+      const value = custom[field];
+
+      if (
+        typeof value === "string" &&
+        valid(value) &&
+        !/PRODUCT_PAGE_URL/i.test(value)
+      ) {
+        schema[field] = value.trim();
+      }
+    }
+  }
+
+  // Use the actual product category as material.
+  const material =
+    product.stone_categories?.name ||
+    product.category_name;
+
+  if (valid(material)) {
+    schema.material = String(material).trim();
+  }
+
+  // Product identity must always come from the record.
+  schema.name = String(product.name || "").trim();
+  schema.url = pageUrl;
+  schema["@id"] = `${pageUrl}#product`;
+
+  // No verified pricing source is currently available.
+  delete schema.offers;
+  delete schema.price;
+  delete schema.priceCurrency;
+  delete schema.priceSpecification;
 
   return serializeJsonLd(schema);
 }
@@ -366,10 +532,15 @@ function buildProductSeo(product, reqPath = "") {
         ? product.long_description.slice(0, 160)
         : "Explore premium natural and engineered stone surfaces by Ultra Stones.";
 
-  const canonical = getCanonicalUrl(
-    product,
-    reqPath
-  );
+const pageUrl = getProductPageUrl(
+  product,
+  reqPath
+);
+
+const canonical = getCanonicalUrl(
+  product,
+  reqPath
+);
 
   const ogTitle = valid(seo.og_title)
     ? seo.og_title
@@ -396,19 +567,20 @@ function buildProductSeo(product, reqPath = "") {
   const robots =
     `${robotsIndex}, ${robotsFollow}`;
 
-  const customSchema = getValidSchemaMarkup(
-    seo.schema_markup
+  const normalizedProductSchema =
+  normalizeProductSchema(
+    product,
+    pageUrl,
+    description,
+    image
   );
 
-  const automaticProductSchema =
-    containsSchemaType(customSchema, "Product")
-      ? ""
-      : buildProductSchema(
-          product,
-          canonical,
-          description,
-          image
-        );
+const automaticBreadcrumbSchema =
+  buildProductBreadcrumbSchema(
+    product,
+    pageUrl,
+    reqPath
+  );
 
   return `
 <!-- ULTRA STONES - PRODUCT SEO -->
@@ -433,9 +605,8 @@ ${metaName("twitter:description", ogDescription)}
 
 ${image ? metaName("twitter:image", image) : ""}
 
-${schemaScript(customSchema)}
-${schemaScript(automaticProductSchema)}
-${schemaScript(containsSchemaType(customSchema, "BreadcrumbList") ? "" : buildProductBreadcrumbSchema(product, canonical, reqPath))}
+${schemaScript(normalizedProductSchema)}
+${schemaScript(automaticBreadcrumbSchema)}
 
 <!-- END PRODUCT SEO -->
 `;
