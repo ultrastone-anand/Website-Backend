@@ -245,7 +245,7 @@ function getCanonicalUrl(product, reqPath = "") {
       !parsed.password &&
       /^\/product\/[^/]+\/[^/]+\/?$/.test(parsed.pathname)
     ) {
-      return databaseCanonical;
+     return databaseCanonical.replace(/\/+$/, "");
     }
   }
 
