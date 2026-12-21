@@ -686,23 +686,30 @@ app.get(
       // ------------------------------------------------------
 
       const actualCategorySlug =
-        getProductCategorySlug(product);
+  getProductCategorySlug(product);
 
-      if (
-        actualCategorySlug &&
-        requestedCategory !== actualCategorySlug
-      ) {
-        const correctPath =
-          `/product/${encodeSlug(actualCategorySlug)}/` +
-          encodeSlug(
-            actualProductSlug || requestedProduct
-          );
+const canonicalProductPath =
+  `/product/${encodeSlug(
+    actualCategorySlug || requestedCategory
+  )}/` +
+  encodeSlug(
+    actualProductSlug || requestedProduct
+  );
 
-        return res.redirect(
-          301,
-          correctPath
-        );
-      }
+if (req.path !== canonicalProductPath) {
+  const queryIndex =
+    req.originalUrl.indexOf("?");
+
+  const queryString =
+    queryIndex !== -1
+      ? req.originalUrl.slice(queryIndex)
+      : "";
+
+  return res.redirect(
+    301,
+    canonicalProductPath + queryString
+  );
+}
 
       // ------------------------------------------------------
       // FETCH CURRENT FRONTEND HTML
@@ -744,6 +751,59 @@ app.get(
       return sendSeoError(
         res,
         "Product SEO",
+        error
+      );
+    }
+  }
+);
+
+// ============================================================
+// INCOMPLETE PRODUCT URL HANDLING
+// ============================================================
+
+app.get(
+  "/product/:categorySlug",
+  async (req, res) => {
+    try {
+      const categorySlug =
+        normalizeSlug(req.params.categorySlug);
+
+      if (!categorySlug) {
+        return await sendSeoNotFound(
+          res,
+          "express-incomplete-product-url"
+        );
+      }
+
+      const category =
+        await getCategorySeoData(categorySlug);
+
+      if (!category) {
+        return await sendSeoNotFound(
+          res,
+          "express-incomplete-product-url"
+        );
+      }
+
+      const queryIndex =
+        req.originalUrl.indexOf("?");
+
+      const queryString =
+        queryIndex !== -1
+          ? req.originalUrl.slice(queryIndex)
+          : "";
+
+      const correctPath =
+        `/product-category/${encodeSlug(categorySlug)}`;
+
+      return res.redirect(
+        301,
+        correctPath + queryString
+      );
+    } catch (error) {
+      return sendSeoError(
+        res,
+        "Incomplete Product URL",
         error
       );
     }
