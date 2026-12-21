@@ -1248,7 +1248,7 @@ const STATIC_CANONICAL_PATHS = new Set([
   "/safety-first",
   "/ceu",
   "/blogs",
-  "/career",
+  "/careers",
   "/product_registration",
   "/contact",
   "/privacy-policy",

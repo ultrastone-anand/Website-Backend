@@ -1427,26 +1427,359 @@ ${schemaScript(customSchema)}
 // CAREER SEO GENERATION
 // ============================================================
 
+
 function buildCareerSeo(job) {
-  if (!job || !valid(job.slug)) {
+  if (!job || !valid(job.slug) || !valid(job.title)) {
     throw new Error(
-      "Valid career data and slug are required."
+      "Valid career data, title and slug are required."
     );
   }
 
+  // ----------------------------------------------------------
+  // BASIC SEO
+  // ----------------------------------------------------------
+
+  const jobTitle = String(job.title).trim();
+
   const title = valid(job.meta_title)
     ? String(job.meta_title).trim()
-    : `${job.title} | Careers at Ultra Stones`;
+    : `${jobTitle} | Careers at Ultra Stones`;
 
   const description = valid(job.meta_description)
     ? String(job.meta_description).trim()
     : valid(job.short_description)
       ? String(job.short_description).trim()
-      : `Explore the ${job.title} career opportunity at Ultra Stones.`;
+      : `Explore the ${jobTitle} career opportunity at Ultra Stones.`;
 
   const canonical =
     `${SITE_URL}/careers/` +
     encodeURIComponent(String(job.slug).trim());
+
+  // ----------------------------------------------------------
+  // SOCIAL SHARING IMAGE
+  // ----------------------------------------------------------
+
+  const image =
+    "https://cdn.ultrastone.in/cdn-cgi/image/width=1920,quality=78,format=auto/frame0.png";
+
+  // ----------------------------------------------------------
+  // ROBOTS DIRECTIVES
+  // ----------------------------------------------------------
+
+  const robotsIndex =
+    job.robots_index === false
+      ? "noindex"
+      : "index";
+
+  const robotsFollow =
+    job.robots_follow === false
+      ? "nofollow"
+      : "follow";
+
+  const robots = `${robotsIndex}, ${robotsFollow}`;
+
+  // ----------------------------------------------------------
+  // JOB DESCRIPTION
+  // ----------------------------------------------------------
+
+  const descriptionSections = [];
+
+  if (valid(job.short_description)) {
+    descriptionSections.push(
+      `<p>${escapeHtml(job.short_description)}</p>`
+    );
+  }
+
+  if (valid(job.summary)) {
+    descriptionSections.push(
+      `<p>${escapeHtml(job.summary)}</p>`
+    );
+  }
+
+  const addListSection = (heading, values) => {
+    if (!Array.isArray(values)) return;
+
+    const items = values.filter((value) => valid(value));
+
+    if (!items.length) return;
+
+    descriptionSections.push(
+      `<h3>${escapeHtml(heading)}</h3>` +
+      `<ul>${items
+        .map((value) => `<li>${escapeHtml(value)}</li>`)
+        .join("")}</ul>`
+    );
+  };
+
+  addListSection(
+    "Responsibilities",
+    job.responsibilities
+  );
+
+  addListSection(
+    "Qualifications",
+    job.qualifications
+  );
+
+  addListSection(
+    "Required Skills",
+    job.skills_required
+  );
+
+  addListSection(
+    "Benefits",
+    job.benefits
+  );
+
+  if (valid(job.experience_required)) {
+    descriptionSections.push(
+      `<p><strong>Experience:</strong> ${escapeHtml(job.experience_required)}</p>`
+    );
+  }
+
+  if (valid(job.education_required)) {
+    descriptionSections.push(
+      `<p><strong>Education:</strong> ${escapeHtml(job.education_required)}</p>`
+    );
+  }
+
+  if (valid(job.how_to_apply)) {
+    descriptionSections.push(
+      `<p><strong>How to apply:</strong> ${escapeHtml(job.how_to_apply)}</p>`
+    );
+  }
+
+  const jobDescription =
+    descriptionSections.join("") ||
+    `<p>${escapeHtml(description)}</p>`;
+
+  // ----------------------------------------------------------
+  // JOB LOCATION
+  // ----------------------------------------------------------
+
+  const jobLocations = [];
+
+  const usStates = new Set(
+    (
+      "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY " +
+      "LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND " +
+      "OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC"
+    ).split(" ")
+  );
+
+  const location = valid(job.location)
+    ? String(job.location).trim()
+    : "";
+
+  if (/^multiple locations\s*[-–—]/i.test(location)) {
+    const regions = location
+      .replace(/^multiple locations\s*[-–—]\s*/i, "")
+      .split(/[,;&]+/)
+      .map((value) => value.trim().toUpperCase())
+      .filter((value) => usStates.has(value));
+
+    [...new Set(regions)].forEach((region) => {
+      jobLocations.push({
+        "@type": "Place",
+        address: {
+          "@type": "PostalAddress",
+          addressRegion: region,
+          addressCountry: "US",
+        },
+      });
+    });
+  } else {
+    const match = location.match(
+      /^(.+),\s*([A-Z]{2})$/i
+    );
+
+    if (
+      match &&
+      usStates.has(match[2].toUpperCase())
+    ) {
+      jobLocations.push({
+        "@type": "Place",
+        address: {
+          "@type": "PostalAddress",
+          addressLocality: match[1].trim(),
+          addressRegion: match[2].toUpperCase(),
+          addressCountry: "US",
+        },
+      });
+    }
+  }
+
+  // ----------------------------------------------------------
+  // DATE VALIDATION
+  // ----------------------------------------------------------
+
+  const formatDate = (value) => {
+    if (!value) return null;
+
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+      ? null
+      : date.toISOString();
+  };
+
+  const datePosted = formatDate(job.published_at);
+
+  const validThrough = formatDate(job.closing_date);
+
+  // ----------------------------------------------------------
+  // EMPLOYMENT TYPE
+  // ----------------------------------------------------------
+
+  const employmentTypeMap = {
+    FULL_TIME: "FULL_TIME",
+    PART_TIME: "PART_TIME",
+    CONTRACT: "CONTRACTOR",
+    CONTRACTOR: "CONTRACTOR",
+    TEMPORARY: "TEMPORARY",
+    INTERN: "INTERN",
+    INTERNSHIP: "INTERN",
+    VOLUNTEER: "VOLUNTEER",
+    PER_DIEM: "PER_DIEM",
+    OTHER: "OTHER",
+  };
+
+  const employmentType =
+    employmentTypeMap[
+      String(job.employment_type || "").toUpperCase()
+    ];
+
+  // ----------------------------------------------------------
+  // JOB POSTING STRUCTURED DATA
+  // ----------------------------------------------------------
+
+  const jobSchema = {
+    "@context": "https://schema.org",
+    "@type": "JobPosting",
+    "@id": `${canonical}#jobposting`,
+
+    title: jobTitle,
+
+    description: jobDescription,
+
+    url: canonical,
+
+    identifier: {
+      "@type": "PropertyValue",
+      name: "Ultra Stones",
+      value: String(job.id || job.slug),
+    },
+
+    hiringOrganization: {
+      "@type": "Organization",
+      name: "Ultra Stones",
+      sameAs: SITE_URL,
+    },
+  };
+
+  if (datePosted) {
+    jobSchema.datePosted = datePosted;
+  }
+
+  if (validThrough) {
+    jobSchema.validThrough = validThrough;
+  }
+
+  if (employmentType) {
+    jobSchema.employmentType = employmentType;
+  }
+
+  if (jobLocations.length) {
+    jobSchema.jobLocation = jobLocations;
+  }
+
+  if (valid(job.experience_required)) {
+    jobSchema.experienceRequirements =
+      String(job.experience_required).trim();
+  }
+
+  if (valid(job.education_required)) {
+    jobSchema.educationRequirements =
+      String(job.education_required).trim();
+  }
+
+  if (
+    Array.isArray(job.skills_required) &&
+    job.skills_required.length
+  ) {
+    jobSchema.skills = job.skills_required
+      .filter((value) => valid(value))
+      .join(", ");
+  }
+
+  if (
+    Array.isArray(job.benefits) &&
+    job.benefits.length
+  ) {
+    jobSchema.jobBenefits = job.benefits
+      .filter((value) => valid(value))
+      .join(", ");
+  }
+
+  if (
+    Array.isArray(job.responsibilities) &&
+    job.responsibilities.length
+  ) {
+    jobSchema.responsibilities =
+      job.responsibilities
+        .filter((value) => valid(value))
+        .join("\n");
+  }
+
+  if (
+    Array.isArray(job.qualifications) &&
+    job.qualifications.length
+  ) {
+    jobSchema.qualifications =
+      job.qualifications
+        .filter((value) => valid(value))
+        .join("\n");
+  }
+
+  // Avoid publishing incomplete or unsupported job schema.
+
+  const canPublishJobSchema =
+    job.robots_index !== false &&
+    Boolean(datePosted) &&
+    jobLocations.length > 0 &&
+    ["ONSITE", "HYBRID"].includes(
+      String(job.work_mode || "").toUpperCase()
+    );
+
+  const jobSchemaMarkup = canPublishJobSchema
+    ? serializeJsonLd(jobSchema)
+    : "";
+
+  // ----------------------------------------------------------
+  // BREADCRUMB STRUCTURED DATA
+  // ----------------------------------------------------------
+
+  const breadcrumbSchema = buildBreadcrumbSchema(
+    canonical,
+    [
+      {
+        name: "Home",
+        item: `${SITE_URL}/`,
+      },
+      {
+        name: "Careers",
+        item: `${SITE_URL}/careers`,
+      },
+      {
+        name: jobTitle,
+        item: canonical,
+      },
+    ]
+  );
+
+  // ----------------------------------------------------------
+  // SERVER GENERATED SEO HTML
+  // ----------------------------------------------------------
 
   return `
 <!-- ULTRA STONES - CAREER SEO -->
@@ -1454,12 +1787,32 @@ function buildCareerSeo(job) {
 ${titleTag(title)}
 
 ${metaName("description", description)}
+${metaName("robots", robots)}
 
 ${canonicalTag(canonical)}
+
+${metaProperty("og:type", "website")}
+${metaProperty("og:locale", "en_US")}
+${metaProperty("og:site_name", "Ultra Stones")}
+${metaProperty("og:title", title)}
+${metaProperty("og:description", description)}
+${metaProperty("og:url", canonical)}
+${metaProperty("og:image", image)}
+${metaProperty("og:image:alt", "Ultra Stones Careers")}
+
+${metaName("twitter:card", "summary_large_image")}
+${metaName("twitter:title", title)}
+${metaName("twitter:description", description)}
+${metaName("twitter:image", image)}
+${metaName("twitter:image:alt", "Ultra Stones Careers")}
+
+${schemaScript(jobSchemaMarkup)}
+${schemaScript(breadcrumbSchema)}
 
 <!-- END CAREER SEO -->
 `;
 }
+
 
 // ============================================================
 // REMOVE EXISTING SEO TAGS
@@ -1591,7 +1944,7 @@ function injectStaticCanonical(html, pathname) {
     "/safety-first",
     "/ceu",
     "/blogs",
-    "/career",
+    "/careers",
     "/product_registration",
     "/contact",
     "/privacy-policy",
