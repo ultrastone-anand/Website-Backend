@@ -33,9 +33,11 @@ const createUrlEntry = ({
   url,
   lastmod = null,
 }) => {
-  const lastmodTag = lastmod
-    ? `\n    <lastmod>${escapeXml(formatDate(lastmod))}</lastmod>`
-    : "";
+  const formattedDate = formatDate(lastmod);
+
+const lastmodTag = formattedDate
+  ? `\n    <lastmod>${escapeXml(formattedDate)}</lastmod>`
+  : "";
 
   return `  <url>
     <loc>${escapeXml(url)}</loc>${lastmodTag}
@@ -55,7 +57,7 @@ const STATIC_PAGES = [
   "/blogs",
   "/ceu",
   "/privacy-policy",
-  "/career",
+  "/careers",
   "/gallery",
   "/merchandising-displays",
   "/safety-first",
@@ -78,9 +80,17 @@ const generateSitemap = async () => {
     ----------------------------------------------------- */
 
     prisma.stone_categories.findMany({
-      where: {
+  where: {
+    is_active: true,
+    robots_index: true,
+
+    stone_products: {
+      some: {
         is_active: true,
+        is_published: true,
       },
+    },
+  },
 
       select: {
         slug: true,
@@ -97,11 +107,17 @@ const generateSitemap = async () => {
     ----------------------------------------------------- */
 
     prisma.stone_products.findMany({
-      where: {
-        is_active: true,
-        is_published: true,
+  where: {
+    is_active: true,
+    is_published: true,
 
-        OR: [
+    stone_categories: {
+      is: {
+        is_active: true,
+      },
+    },
+
+    OR: [
           {
             stone_product_seo: null,
           },
@@ -176,18 +192,28 @@ const generateSitemap = async () => {
     ----------------------------------------------------- */
 
     prisma.career_jobs.findMany({
-      where: {
-        status: "PUBLISHED",
+  where: {
+    status: "PUBLISHED",
 
+    AND: [
+      {
         OR: [
+          { robots_index: true },
+          { robots_index: null },
+        ],
+      },
+      {
+        OR: [
+          { closing_date: null },
           {
-            robots_index: true,
-          },
-          {
-            robots_index: null,
+            closing_date: {
+              gte: new Date(),
+            },
           },
         ],
       },
+    ],
+  },
 
       select: {
         slug: true,
