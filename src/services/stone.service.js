@@ -194,7 +194,7 @@ const getProductDetails = async (
       exterior_floor: true,
       exterior_wall: true,
       pool_fountain: true,
-      fireplace: true,
+      // fireplace: true,
       furniture_top: true,
 
       // SILICA
